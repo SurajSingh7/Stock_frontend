@@ -13,9 +13,6 @@ export const fetchRequests = async (query) => {
 
 export const fetchStatusCounts = async (query) => (await get(EP.statusCounts, query, "Failed to load counts")).data || {};
 
-// Open requests per type — for the Issue / Replace / Return tabs.
-export const fetchTypeCounts = async (query) => (await get(EP.typeCounts, query, "Failed to load counts")).data || {};
-
 export const fetchRequest = async (id) => (await get(EP.byId(id), undefined, "Failed to load the request")).data;
 
 // Free stock of every product in one line's category, at the request's branch.
@@ -26,12 +23,11 @@ export const fetchAvailableUnits = async (id, { lineId = "", search = "", produc
 // { lines: [{ requestLineId, inventoryItemIds } | { requestLineId, quantities: [{ productDefinitionId, quantity }] }] }
 export const issueItems = (id, body) => patch(EP.action(id, "issue"), body, "Failed to issue");
 export const closeRequestLine = (id, lineId, reason) => patch(EP.closeLine(id, lineId), { reason }, "Failed to close the item");
-// lines: [{ returnLineId, quantity? (batch), condition: "GOOD" | "FAULTY", note? }]
-export const receiveItems = (id, lines) => patch(EP.action(id, "receive"), { lines }, "Failed to receive");
-// Replace one row: { returnLineId, receive?: { condition, note, quantity? }, give?: { inventoryItemIds } | { quantities } }
-export const swapItem = (id, body) => patch(EP.action(id, "swap"), body, "Failed to replace the item");
-export const shortCloseRequest = (id, reason) => patch(EP.action(id, "short-close"), { reason }, "Failed to short-close");
-export const rejectRequest = (id, reason) => patch(EP.action(id, "reject"), { reason }, "Failed to reject");
+// Something given → Short Close. Nothing given → Decline.
+export const shortCloseRequest = (id, reason) => patch(EP.action(id, "short-close"), { reason }, "Failed to short close");
+export const declineRequest = (id, reason) => patch(EP.action(id, "decline"), { reason }, "Failed to decline");
+// Send the latest webhook to the requesting website again.
+export const retryWebhook = async (id) => (await api.post(EP.webhookRetry(id), {}, { fallback: "Failed to send again" })).data;
 
 export const fetchSubscribers = async (search = "") =>
   (await get(EP.subscribers, { search }, "Failed to load subscribers")).data || [];

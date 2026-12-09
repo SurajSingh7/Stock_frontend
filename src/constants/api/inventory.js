@@ -78,12 +78,13 @@ export const INVENTORY_API = {
   itemRequests: {
     list: "/stock/item-requests",
     statusCounts: "/stock/item-requests/status-counts",
-    typeCounts: "/stock/item-requests/type-counts",
     byId: (id) => `/stock/item-requests/${id}`,
     units: (id) => `/stock/item-requests/${id}/units`,
-    // issue | receive | swap | short-close | reject
+    // issue | short-close | decline
     action: (id, action) => `/stock/item-requests/${id}/${action}`,
     closeLine: (id, lineId) => `/stock/item-requests/${id}/lines/${lineId}/close`,
+    // Send the API client's webhook for this request again.
+    webhookRetry: (id) => `/stock/item-requests/${id}/webhook/retry`,
     subscribers: "/stock/item-requests/subscribers",
     subscriber: (subscriberId) => `/stock/item-requests/subscribers/${subscriberId}`,
   },

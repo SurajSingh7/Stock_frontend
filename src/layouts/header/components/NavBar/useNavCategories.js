@@ -6,7 +6,7 @@ import { navCategories, adminNavCategories } from "./NavCategories";
   The navigation the signed-in user may see, split in two:
     main      — the categories in the top bar
     settings  — categories marked `section: "settings"` (Alerts & Escalations,
-                Access Control, Testing), shown under the ⚙ menu instead
+                Access Control, API Access), shown under the ⚙ menu instead
 
   Categories sharing a `group` (Inventory = Stock + Opening + Transfer) become ONE
   bar entry named after the group, placed where its first member was, with
