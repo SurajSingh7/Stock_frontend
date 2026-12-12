@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { ArrowLeft, ArrowRight, AlertTriangle, Search, MoreVertical, Info, ChevronRight, RotateCcw } from "lucide-react";
 import { useCan } from "@/context/PermissionContext";
 import { Modal, inputCls, unitLabel } from "@/modules/stock/shared/StockSharedUI";
@@ -157,11 +157,30 @@ export const LinesColumns = ({ request: r }) => {
   A small box fixed to the screen next to the button that opened it, so a
   table's scroll box never clips it. Only one is open at a time — opening
   one closes whichever was open — and any outside click, scroll or resize
-  closes it. Returns [position, toggle(event, place), close].
+  closes it. Returns [position, toggle(event, place), close, boxRef].
+
+  boxRef goes on the box. The app zooms the whole page (html `zoom`, see
+  ZoomProvider), and how a fixed box's top/left and getBoundingClientRect
+  relate under zoom differs between browsers — below 100% the box landed far
+  from its button. So once the box is on screen it is measured and nudged
+  (a transform) to exactly where it was meant to be, whatever the zoom.
 */
 let closeOpenFloating = null;
 const useFloating = () => {
   const [pos, setPos] = useState(null);
+  // Where the box should be on screen: top, and its left edge or right edge.
+  const want = useRef(null);
+  const boxRef = useCallback((box) => {
+    if (!box || !want.current) return;
+    box.style.transform = "";
+    const b = box.getBoundingClientRect();
+    // Screen px per CSS px of the box — the zoom as the browser applies it.
+    const k = box.offsetHeight ? b.height / box.offsetHeight : 1;
+    const w = want.current;
+    const dy = w.top - b.top;
+    const dx = w.left !== undefined ? w.left - b.left : w.rightEdge !== undefined ? w.rightEdge - b.right : 0;
+    if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) box.style.transform = `translate(${dx / k}px, ${dy / k}px)`;
+  }, []);
   useEffect(() => {
     if (!pos) return;
     const close = () => setPos(null);
@@ -180,9 +199,12 @@ const useFloating = () => {
     e.stopPropagation();
     if (pos) return setPos(null);
     closeOpenFloating?.();
-    setPos(place(e.currentTarget.getBoundingClientRect()));
+    const r = e.currentTarget.getBoundingClientRect();
+    const p = place(r);
+    want.current = { top: p.top, left: p.left, rightEdge: p.right !== undefined ? r.right : undefined };
+    setPos(p);
   };
-  return [pos, toggle, () => setPos(null)];
+  return [pos, toggle, () => setPos(null), boxRef];
 };
 // Below the button, kept on screen.
 const below = (width) => (r) => ({ top: r.bottom + 6, left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)) });
@@ -193,9 +215,29 @@ const InfoButton = ({ onClick, title = "Details" }) => (
   </button>
 );
 
+// An ⓘ that opens a small box of details below it — the same floating box
+// as the cells here (zoom-safe, one open at a time).
+export const InfoPopover = ({ title, width = 288, children }) => {
+  const [pos, toggle, , boxRef] = useFloating();
+  return (
+    <>
+      <InfoButton title={typeof title === "string" ? title : "Details"} onClick={(e) => toggle(e, below(width))} />
+      {pos && (
+        <div
+          ref={boxRef} style={{ ...pos, width }} onClick={(e) => e.stopPropagation()}
+          className="fixed z-50 rounded-lg border border-slate-200 bg-white p-3 text-left text-xs shadow-lg"
+        >
+          {title && <p className="mb-2 text-sm font-semibold text-slate-900">{title}</p>}
+          {children}
+        </div>
+      )}
+    </>
+  );
+};
+
 // ⋮ next to a row's View — more actions in a small menu.
 export const RowMenu = ({ items }) => {
-  const [pos, toggle, close] = useFloating();
+  const [pos, toggle, close, boxRef] = useFloating();
   return (
     <>
       <button
@@ -206,7 +248,7 @@ export const RowMenu = ({ items }) => {
         <MoreVertical className="h-3.5 w-3.5" />
       </button>
       {pos && (
-        <div style={pos} className="fixed z-50 min-w-40 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
+        <div ref={boxRef} style={pos} className="fixed z-50 min-w-40 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
           {items.map((it) => (
             <button
               key={it.label} type="button" onClick={() => { close(); it.onClick(); }}
@@ -227,7 +269,7 @@ export const RowMenu = ({ items }) => {
   they acted). actor: a createdBy / closedBy stamp with branchId populated.
 */
 export const PersonCell = ({ actor, name, at }) => {
-  const [pos, toggle] = useFloating();
+  const [pos, toggle, , boxRef] = useFloating();
   const who = actor?.name || name;
   if (!who && !at) return <span className="text-sm text-slate-300">—</span>;
   const rows = [
@@ -245,7 +287,7 @@ export const PersonCell = ({ actor, name, at }) => {
       </div>
       <p className="text-xs text-slate-400">{fmtDate(at)}</p>
       {pos && (
-        <div style={pos} onClick={(e) => e.stopPropagation()} className="fixed z-50 w-64 rounded-lg border border-slate-200 bg-white p-3 text-left shadow-lg">
+        <div ref={boxRef} style={pos} onClick={(e) => e.stopPropagation()} className="fixed z-50 w-64 rounded-lg border border-slate-200 bg-white p-3 text-left shadow-lg">
           <p className="mb-2 text-sm font-semibold text-slate-900">{who}</p>
           <dl className="space-y-1 text-xs">
             {rows.map(([k, v]) => (
@@ -272,7 +314,7 @@ export const PersonCell = ({ actor, name, at }) => {
   Nothing to explain → no ⓘ.
 */
 export const StatusCell = ({ request: r }) => {
-  const [pos, toggle] = useFloating();
+  const [pos, toggle, , boxRef] = useFloating();
   const t = r.transferId || {};
   const notes = [];
   if (r.status === "DECLINED" && r.reason) {
@@ -297,7 +339,7 @@ export const StatusCell = ({ request: r }) => {
       <StatusBadge status={r.status} map={REQUEST_STATUS} />
       {notes.length > 0 && <InfoButton title="Why" onClick={(e) => toggle(e, below(288))} />}
       {pos && (
-        <div style={pos} onClick={(e) => e.stopPropagation()} className="fixed z-50 w-72 space-y-3 rounded-lg border border-slate-200 bg-white p-3 text-left shadow-lg">
+        <div ref={boxRef} style={pos} onClick={(e) => e.stopPropagation()} className="fixed z-50 w-72 space-y-3 rounded-lg border border-slate-200 bg-white p-3 text-left shadow-lg">
           {notes.map((n) => (
             <div key={n.title}>
               <p className={`text-xs font-bold ${n.tone}`}>{n.title}</p>

@@ -72,8 +72,8 @@ export const ProductPicker = ({ value, onPick, placeholder = "Search product…"
   );
 };
 
-export const ProductPickerModal = ({ onClose, onPick, search }) => (
-  <Modal onClose={onClose} title="Add item — choose the product" maxWidth="max-w-xl">
+export const ProductPickerModal = ({ onClose, onPick, search, title = "Add item — choose the product" }) => (
+  <Modal onClose={onClose} title={title} maxWidth="max-w-xl">
     <ProductPicker search={search} onPick={(p) => { onPick(p); onClose(); }} />
   </Modal>
 );
@@ -215,6 +215,77 @@ export const ExcelUploadModal = ({ onClose, onAdd }) => {
           )}
         </div>
       )}
+    </Modal>
+  );
+};
+
+/* ============================================================= */
+/* Cancel a posted entry — Opening Stock (store) only. Reason is  */
+/* required. The server refuses if any unit has moved on and says */
+/* which; that message is shown here as it came.                  */
+/* copyToDraft: also make a new draft from the same lines.        */
+/* ============================================================= */
+export const CancelEntryModal = ({ entry, copyToDraft = false, cancelEntry, onDone, onClose }) => {
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  // Known on the entry page; the list rows carry no lines.
+  const units = entry.lines?.length;
+
+  const submit = async () => {
+    if (!reason.trim()) { setError("Write why this entry is being cancelled"); return; }
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await cancelEntry(entry._id, { reason: reason.trim(), copyToDraft });
+      onDone(result);
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal onClose={busy ? () => {} : onClose} title={copyToDraft ? `Cancel ${entry.entryNumber} & copy to a new draft?` : `Cancel ${entry.entryNumber}?`} maxWidth="max-w-lg">
+      <div className="space-y-3 text-sm text-slate-600">
+        <p>
+          Every item this entry put into stock{entry.lines ? <> (<b>{units}</b> line{units === 1 ? "" : "s"})</> : ""} is <b>taken out of stock</b>, and their serial
+          numbers become free to enter again. The entry stays on record as <b>Cancelled</b>.
+        </p>
+        {copyToDraft && (
+          <p className="rounded-lg border border-indigo-100 bg-indigo-50 px-3 py-2 text-indigo-800">
+            A <b>new draft</b> opens with the same lines already filled in — change the product (or whatever was wrong), check it, and post it.
+          </p>
+        )}
+        <p className="text-slate-500">This works only while none of the items has been issued, transferred, assigned or reported since posting.</p>
+        <div>
+          <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+            Reason <span className="text-rose-500">*</span>
+          </label>
+          <textarea
+            autoFocus rows={3} maxLength={500} value={reason}
+            onChange={(e) => { setReason(e.target.value); setError(null); }}
+            placeholder="e.g. Posted with the wrong product — should be Tenda Router"
+            className={`${inputCls} h-auto py-2`}
+          />
+        </div>
+        {error && (
+          <div className="flex gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-rose-700">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> <span>{error}</span>
+          </div>
+        )}
+      </div>
+      <div className="mt-5 flex justify-end gap-2">
+        <button type="button" disabled={busy} onClick={onClose} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-600 disabled:opacity-50">
+          Keep entry
+        </button>
+        <button
+          type="button" disabled={busy || !reason.trim()} onClick={submit}
+          className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {busy ? "Please wait…" : copyToDraft ? "Cancel & Copy to Draft" : "Cancel Entry"}
+        </button>
+      </div>
     </Modal>
   );
 };
