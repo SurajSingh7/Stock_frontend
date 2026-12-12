@@ -3,13 +3,14 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
-import { ArrowLeft, Plus, FileSpreadsheet, Trash2, Send, Save, AlertTriangle, CopyPlus, UserRound, ClipboardList, Boxes, Building2, CalendarDays, MessageSquareText, PackageOpen, Receipt, Store, IndianRupee, ShieldCheck, Pencil } from "lucide-react";
+import { ArrowLeft, Plus, FileSpreadsheet, Trash2, Send, Save, AlertTriangle, CopyPlus, UserRound, ClipboardList, Boxes, Building2, CalendarDays, MessageSquareText, PackageOpen, Receipt, Store, IndianRupee, ShieldCheck, Pencil, ArrowLeftRight, Ban } from "lucide-react";
 import { useCan } from "@/context/PermissionContext";
 import { Modal, SearchableSelect, unitLabel } from "@/modules/stock/shared/StockSharedUI";
 import { fmtDate } from "@/modules/stock/inventory/itemBadges";
 import { PersonSearch, PersonCard } from "@/modules/stock/people/PersonSearch";
+import { RowMenu } from "@/modules/stock/inventoryTransfer/shared";
 import { StatusBadge } from "./OpeningStockList";
-import { ProductPickerModal, ExcelUploadModal, ConfirmModal } from "./OpeningStockModals";
+import { ProductPickerModal, ExcelUploadModal, ConfirmModal, CancelEntryModal } from "./OpeningStockModals";
 import { entryApi } from "./openingStockApi";
 import { kindConfig } from "./openingKinds";
 
@@ -201,7 +202,7 @@ const PurchaseDetailsCell = ({ line, editable, vendorOptions, onSave }) => {
 /* `issued`: the units are with someone, so they work and are     */
 /* used — no Condition / Working state columns.                   */
 /* ============================================================= */
-const ProductSection = ({ product, rows, editable, issued, vendorOptions, issuesByKey, onChange, onRemove, onAddRow }) => {
+const ProductSection = ({ product, rows, editable, issued, vendorOptions, issuesByKey, onChange, onRemove, onAddRow, onChangeProduct }) => {
   const isQty = product.trackingMethod === "quantity";
   const fields = product.fields || [];
   const widths = [
@@ -228,6 +229,14 @@ const ProductSection = ({ product, rows, editable, issued, vendorOptions, issues
         </div>
         {editable && (
           <div className="flex gap-1.5">
+            {/* Wrong product picked — move every row of this section to
+                another one; values of fields both products share are kept. */}
+            <button
+              type="button" onClick={onChangeProduct} title="Move these rows to another product"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50"
+            >
+              <ArrowLeftRight className="h-3.5 w-3.5" /> Change Product
+            </button>
             <button type="button" onClick={() => onAddRow(1)} className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-indigo-700 shadow-sm transition hover:bg-indigo-50">
               <Plus className="h-3.5 w-3.5" /> Add Row
             </button>
@@ -405,6 +414,8 @@ const OpeningStockEditor = ({ entryId, kind = "STORE", mode = "edit" }) => {
   const [picking, setPicking] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [confirm, setConfirm] = useState(null); // "post" | "delete"
+  const [cancelling, setCancelling] = useState(null); // { copy } while the cancel popup is open
+  const [changingProductOf, setChangingProductOf] = useState(null); // product id whose rows move
 
   const isDraft = !entry || entry.status === "DRAFT";
   const viewOnly = !isNew && mode === "view";
@@ -413,6 +424,8 @@ const OpeningStockEditor = ({ entryId, kind = "STORE", mode = "edit" }) => {
   // Post is offered on a new entry too — it saves first, then posts.
   const canPost = isDraft && !viewOnly && can(cfg.moduleKey, "POST");
   const canDelete = isDraft && !isNew && !viewOnly && can(cfg.moduleKey, "DELETE");
+  // Opening Stock (store) only — take back a posted entry (wrong product …).
+  const canCancel = !issued && entry?.status === "POSTED" && can(cfg.moduleKey, "CANCEL");
   const editPath = (id) => `${cfg.path}/${id}/edit`;
 
   // Server issues are by line index in the order sent — pin them to the
@@ -490,6 +503,46 @@ const OpeningStockEditor = ({ entryId, kind = "STORE", mode = "edit" }) => {
     touch();
   };
   const removeLine = (k) => { setLines((ls) => ls.filter((l) => l._k !== k)); touch(); };
+
+  /*
+    Every row of one product moves to another (picked the wrong one). Values of
+    the fields both products have are kept — a serial stays a serial — the
+    rest are dropped, as the server would. Quantity stays only between two
+    quantity-tracked products. The rows are re-checked on the next save.
+  */
+  const changeProduct = (fromId, next) => {
+    const toId = String(next._id);
+    if (toId === fromId) return;
+    const codes = new Set((next.fields || []).map((f) => f.code));
+    const wasQty = products.get(fromId)?.trackingMethod === "quantity";
+    const isQty = next.trackingMethod === "quantity";
+    setProducts((m) => new Map(m).set(toId, next));
+    setLines((ls) =>
+      ls.map((l) => {
+        if (l.productDefinitionId !== fromId) return l;
+        return {
+          ...l,
+          productDefinitionId: toId,
+          fieldValues: Object.fromEntries(Object.entries(l.fieldValues || {}).filter(([code]) => codes.has(code))),
+          quantity: wasQty && isQty ? l.quantity : "",
+        };
+      })
+    );
+    setIssuesByKey(new Map());
+    touch();
+    toast.success(`Rows moved to ${next.name} — check them, then save`);
+  };
+
+  const afterCancel = async (res) => {
+    setCancelling(null);
+    if (res.draft) {
+      toast.success(`${res.entryNumber} cancelled — ${res.unitsRemoved} item(s) out of stock. Correct draft ${res.draft.entryNumber} and post it.`);
+      router.push(editPath(res.draft._id));
+      return;
+    }
+    toast.success(`${res.entryNumber} cancelled — ${res.unitsRemoved} item(s) taken out of stock`);
+    try { absorb(await api.fetchEntry(entryId)); } catch { absorb(res); }
+  };
   const choosePerson = (p) => { setPerson(p); setChangingPerson(false); touch(); };
 
   // Sections in order of first appearance (newest product on top). Rows are
@@ -611,12 +664,48 @@ const OpeningStockEditor = ({ entryId, kind = "STORE", mode = "edit" }) => {
             <Pencil className="h-4 w-4" /> Edit Draft
           </button>
         )}
-        {entry?.status === "POSTED" && (
+        {(entry?.status === "POSTED" || entry?.status === "CANCELLED") && entry.postedAt && (
           <span className="text-sm text-slate-500">
             Posted {fmtDate(entry.postedAt)}{entry.postedBy?.name ? ` by ${entry.postedBy.name}` : ""}
           </span>
         )}
+        {canCancel && (
+          <div className="ml-auto">
+            <RowMenu
+              items={[
+                { label: "Cancel Entry", icon: Ban, onClick: () => setCancelling({ copy: false }) },
+                { label: "Cancel & Copy to New Draft", icon: CopyPlus, onClick: () => setCancelling({ copy: true }) },
+              ]}
+            />
+          </div>
+        )}
       </div>
+
+      {entry?.status === "CANCELLED" && (
+        <div className="mb-6 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+          <p className="flex items-center gap-1.5 font-semibold">
+            <Ban className="h-4 w-4" /> Cancelled {fmtDate(entry.cancelledAt)}{entry.cancelledBy?.name ? ` by ${entry.cancelledBy.name}` : ""} — its items are no longer in stock
+          </p>
+          <p className="mt-1">Reason: {entry.cancelReason || "—"}</p>
+          {entry.copiedToEntryId && (
+            <button
+              type="button" onClick={() => router.push(`${cfg.path}/${entry.copiedToEntryId}`)}
+              className="mt-1 font-semibold text-indigo-700 hover:underline"
+            >
+              Corrected entry: {entry.copiedToEntryNumber} →
+            </button>
+          )}
+        </div>
+      )}
+      {entry?.copiedFromEntryId && (
+        <div className="mb-6 rounded-xl border border-indigo-100 bg-indigo-50 px-4 py-3 text-sm text-indigo-800">
+          Copied from cancelled entry{" "}
+          <button type="button" onClick={() => router.push(`${cfg.path}/${entry.copiedFromEntryId}`)} className="font-semibold hover:underline">
+            {entry.copiedFromEntryNumber}
+          </button>
+          {isDraft && <> — use <b>Change Product</b> on a section if the product was wrong, check the rows, then post.</>}
+        </div>
+      )}
 
       <div className="space-y-6">
         <Card index={1} icon={ClipboardList} title="Entry Details" subtitle={issued ? "Whose stock it is, and since when the person has had it" : "Which branch this stock is in, and the day it was counted"}>
@@ -717,6 +806,7 @@ const OpeningStockEditor = ({ entryId, kind = "STORE", mode = "edit" }) => {
                   onChange={changeLine}
                   onRemove={removeLine}
                   onAddRow={(n) => addRows(String(sec.product._id), n)}
+                  onChangeProduct={() => setChangingProductOf(String(sec.product._id))}
                 />
               ))}
             </div>
@@ -762,6 +852,23 @@ const OpeningStockEditor = ({ entryId, kind = "STORE", mode = "edit" }) => {
         </div>
       )}
 
+      {changingProductOf && (
+        <ProductPickerModal
+          search={api.searchProducts}
+          title={`Change product — move the ${products.get(changingProductOf)?.name || ""} rows to`}
+          onClose={() => setChangingProductOf(null)}
+          onPick={(p) => changeProduct(changingProductOf, p)}
+        />
+      )}
+      {cancelling && entry && (
+        <CancelEntryModal
+          entry={entry}
+          copyToDraft={cancelling.copy}
+          cancelEntry={api.cancelEntry}
+          onClose={() => setCancelling(null)}
+          onDone={afterCancel}
+        />
+      )}
       {picking && <ProductPickerModal search={api.searchProducts} onClose={() => setPicking(false)} onPick={(p) => addProductLines(p, [blankLine(String(p._id))])} />}
       {uploading && (
         <ExcelUploadModal

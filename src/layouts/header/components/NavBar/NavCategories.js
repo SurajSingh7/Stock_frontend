@@ -293,22 +293,6 @@ export const navCategories = [
     ],
   },
 
-  // 🧪 TEST ONLY — remove when the real website is connected.
-  // section "settings": shown under the ⚙ menu, not in the main bar.
-  {
-    category: "Testing",
-    section: "settings",
-    icon: "test",
-    items: [
-      {
-        name: "Request Simulator (Test)",
-        path: "/stock/admin/test/request-simulator",
-        moduleKey: "test-simulator",
-        action: ["VIEW_MENU"],
-      },
-    ],
-  },
-
   // Stock Transfer — every transfer starts as a request: what we asked for,
   // what others asked us for (both open, every step done from the row), and
   // everything finished.
@@ -496,6 +480,18 @@ export const adminNavCategories = [
       { name: "User Access", path: "/stock/admin/access-control/users" },
       { name: "Delegate Access", path: "/stock/admin/access-control/delegate" },
       { name: "Audit Log", path: "/stock/admin/access-control/audit-log" },
+    ],
+  },
+  // Who may call the public API (/api/public/v1): clients, their keys, and
+  // every request they made. Admin-only for the same reason as Access
+  // Control: an API key is access.
+  {
+    category: "API Access",
+    section: "settings",
+    icon: "api",
+    items: [
+      { name: "API Clients", path: "/stock/admin/api-access/clients" },
+      { name: "API Logs", path: "/stock/admin/api-access/logs" },
     ],
   },
 ];

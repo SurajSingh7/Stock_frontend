@@ -193,7 +193,7 @@ const GroupModal = ({ group, onClose, onSaved }) => {
         </Field>
 
         {form.type === "WHATSAPP_GROUP" && (
-          <Field label="WhatsApp group *" className="sm:col-span-2" hint="Groups the chatflow API key is allowed to post to.">
+          <Field label="WhatsApp group *" className="sm:col-span-2" hint="Groups the WhatsApp API key is allowed to post to.">
             {waError ? (
               <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 ring-1 ring-inset ring-amber-200">{waError}</p>
             ) : (

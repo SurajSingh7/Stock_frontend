@@ -1,6 +1,6 @@
 import { PORTAL_URL as PORTAL } from "./core";
 
-/* Administration (Access Control, Alerts & Escalations, Testing) and the bell. */
+/* Administration (Access Control, API Access, Alerts & Escalations) and the bell. */
 
 export const ADMIN_API = {
   accessControl: {
@@ -18,6 +18,22 @@ export const ADMIN_API = {
   auditLog: {
     entity: "/stock/audit-log/entity",
     activity: "/stock/audit-log/activity",
+  },
+
+  // Administration → API Access (admin only).
+  apiClients: {
+    list: "/stock/api-clients",
+    catalog: "/stock/api-clients/catalog",
+    logs: "/stock/api-clients/logs",
+    byId: (id) => `/stock/api-clients/${id}`,
+    status: (id) => `/stock/api-clients/${id}/status`,
+    usage: (id) => `/stock/api-clients/${id}/usage`,
+    keys: (id) => `/stock/api-clients/${id}/keys`,
+    key: (id, keyId) => `/stock/api-clients/${id}/keys/${keyId}`,
+    revokeKey: (id, keyId) => `/stock/api-clients/${id}/keys/${keyId}/revoke`,
+    webhookTest: (id) => `/stock/api-clients/${id}/webhook/test`,
+    webhookDeliveries: (id) => `/stock/api-clients/${id}/webhook/deliveries`,
+    webhookRetry: (id, deliveryId) => `/stock/api-clients/${id}/webhook/deliveries/${deliveryId}/retry`,
   },
 
   // HRMS directory, read straight from the portal backend (see hrmsDirectory.js).
@@ -40,10 +56,5 @@ export const ADMIN_API = {
     inboxStream: "/stock/alerts/inbox/stream",
     // Preview of a manual alert before it is sent (e.g. PO_SEND_TO_VENDOR).
     manualPreview: (code, refId) => `/stock/alerts/manual/${code}/${refId}/preview`,
-  },
-
-  // 🧪 TEST ONLY — remove with src/modules/test/requestSimulator.
-  testSimulator: {
-    base: "/stock/test-simulator",
   },
 };

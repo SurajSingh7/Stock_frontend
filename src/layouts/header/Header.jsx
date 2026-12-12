@@ -43,7 +43,7 @@ const Header = () => {
                         <div className="flex-1 flex justify-center">
                             <Navbar />
                         </div>
-                        {/* ⚙ Settings (Alerts & Escalations, Access Control, Testing) */}
+                        {/* ⚙ Settings (Alerts & Escalations, Access Control, API Access) */}
                         <SettingsMenu />
                         {/* Website bell — Alerts & Escalations In-App channel */}
                         <NotificationBell />

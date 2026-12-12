@@ -34,6 +34,10 @@ export const entryApi = (kind = "STORE") => {
     updateEntry: async (id, payload) => (await api.put(`${BASE}/${id}`, payload, { fallback: "Failed to save the entry" })).data,
     deleteEntry: async (id) => (await api.delete(`${BASE}/${id}`, { fallback: "Failed to delete the entry" })).data,
     postEntry: async (id) => (await api.patch(`${BASE}/${id}/post`, undefined, { fallback: "Failed to post the entry" })).data,
+    // Opening Stock (store) only — a posted entry whose units are untouched.
+    // Returns the cancelled entry, plus `draft` { _id, entryNumber } when copied.
+    cancelEntry: async (id, { reason, copyToDraft = false }) =>
+      (await api.patch(`${BASE}/${id}/cancel`, { reason, copyToDraft }, { fallback: "Failed to cancel the entry" })).data,
   };
 };
 

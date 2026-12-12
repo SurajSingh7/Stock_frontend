@@ -299,6 +299,7 @@ const MOVEMENT_LABEL = {
   MARKED_OK: "Checked — working",
   SCRAPPED: "Dead / Scrapped",
   ASSIGNED: "Assigned",
+  CANCELLED: "Entry cancelled",
 };
 const MOVEMENT_DOT = {
   RECEIVED: "bg-indigo-500 ring-indigo-50",
@@ -306,6 +307,7 @@ const MOVEMENT_DOT = {
   ISSUED: "bg-sky-500 ring-sky-50",
   ASSIGNED: "bg-sky-500 ring-sky-50",
   RETURNED: "bg-emerald-500 ring-emerald-50",
+  CANCELLED: "bg-rose-500 ring-rose-50",
 };
 const describeMovement = (m) => {
   if (m.type === "RECEIVED")

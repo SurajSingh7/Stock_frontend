@@ -2,27 +2,34 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, PackageOpen, Users, RotateCcw, Search, Eye, Pencil, ChevronRight } from "lucide-react";
+import toast from "react-hot-toast";
+import { Plus, PackageOpen, Users, RotateCcw, Search, Eye, Pencil, ChevronRight, Ban, CopyPlus } from "lucide-react";
 import Pagination from "@/shared/ui/pagination/Pagination";
 import { useCan } from "@/context/PermissionContext";
 import { Modal, SearchableSelect, inputCls, unitLabel } from "@/modules/stock/shared/StockSharedUI";
-import { PersonCell } from "@/modules/stock/inventoryTransfer/shared";
+import { PersonCell, RowMenu, InfoPopover } from "@/modules/stock/inventoryTransfer/shared";
+import { CancelEntryModal } from "./OpeningStockModals";
 import DateRangeButton from "@/modules/stock/shared/DateRangeButton";
 import { entryApi } from "./openingStockApi";
 import { kindConfig } from "./openingKinds";
 import { fmtDate } from "@/modules/stock/inventory/itemBadges";
 import { KindBadge, personSummary } from "@/modules/stock/people/PersonSearch";
 
-export const StatusBadge = ({ status }) => (
-  <span
-    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${
-      status === "POSTED" ? "bg-emerald-50 text-emerald-700 ring-emerald-200" : "bg-amber-50 text-amber-700 ring-amber-200"
-    }`}
-  >
-    <span className={`h-1.5 w-1.5 rounded-full ${status === "POSTED" ? "bg-emerald-500" : "bg-amber-500"}`} />
-    {status === "POSTED" ? "Posted" : "Draft"}
-  </span>
-);
+const STATUS_LOOK = {
+  DRAFT: { label: "Draft", pill: "bg-amber-50 text-amber-700 ring-amber-200", dot: "bg-amber-500" },
+  POSTED: { label: "Posted", pill: "bg-emerald-50 text-emerald-700 ring-emerald-200", dot: "bg-emerald-500" },
+  CANCELLED: { label: "Cancelled", pill: "bg-rose-50 text-rose-700 ring-rose-200", dot: "bg-rose-500" },
+};
+
+export const StatusBadge = ({ status }) => {
+  const look = STATUS_LOOK[status] || STATUS_LOOK.DRAFT;
+  return (
+    <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${look.pill}`}>
+      <span className={`h-1.5 w-1.5 rounded-full ${look.dot}`} />
+      {look.label}
+    </span>
+  );
+};
 
 // Status tabs in their status colour, with counts — the same look as the
 // other list pages (Purchase Order Approval, Stock Transfer).
@@ -30,6 +37,8 @@ const STATUS_TABS = [
   { key: "", label: "All", active: "border-indigo-600 bg-indigo-600 text-white", inactive: "border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100", chipActive: "bg-indigo-500 text-indigo-50", chipInactive: "bg-indigo-100 text-indigo-700" },
   { key: "DRAFT", label: "Draft", active: "border-amber-600 bg-amber-600 text-white", inactive: "border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100", chipActive: "bg-amber-500 text-amber-50", chipInactive: "bg-amber-100 text-amber-700" },
   { key: "POSTED", label: "Posted", active: "border-emerald-600 bg-emerald-600 text-white", inactive: "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100", chipActive: "bg-emerald-500 text-emerald-50", chipInactive: "bg-emerald-100 text-emerald-700" },
+  // Opening Stock (store) only — Opening Issued Stock has no cancel.
+  { key: "CANCELLED", label: "Cancelled", storeOnly: true, active: "border-rose-600 bg-rose-600 text-white", inactive: "border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100", chipActive: "bg-rose-500 text-rose-50", chipInactive: "bg-rose-100 text-rose-700" },
 ];
 
 const th = "px-4 py-3 text-left text-xs font-bold uppercase tracking-wide text-slate-600";
@@ -98,6 +107,9 @@ const OpeningStockList = ({ kind = "STORE" }) => {
   const can = useCan();
   const canCreate = can(cfg.moduleKey, "CREATE");
   const canUpdate = can(cfg.moduleKey, "UPDATE");
+  // Opening Stock (store) only: take back a posted entry (wrong product …).
+  const canCancel = !issued && can(cfg.moduleKey, "CANCEL");
+  const [cancelling, setCancelling] = useState(null); // { entry, copy }
 
   const [rows, setRows] = useState([]);
   const [total, setTotal] = useState(0);
@@ -194,7 +206,7 @@ const OpeningStockList = ({ kind = "STORE" }) => {
         )}
       </div>
       <div className="mb-5 flex flex-wrap gap-2">
-        {STATUS_TABS.map((t) => {
+        {STATUS_TABS.filter((t) => !t.storeOnly || !issued).map((t) => {
           const active = status === t.key;
           return (
             <button
@@ -264,7 +276,57 @@ const OpeningStockList = ({ kind = "STORE" }) => {
                   <td className="max-w-56 px-4 py-3"><ProductsCell entry={r} /></td>
                   <td className="px-4 py-3 font-semibold tabular-nums text-slate-800">{quantityText(r)}</td>
                   {!issued && <td className="px-4 py-3"><ConditionCell c={r.condition} /></td>}
-                  <td className="px-4 py-3"><StatusBadge status={r.status} /></td>
+                  <td className="px-4 py-3">
+                    <span className="inline-flex items-center gap-1">
+                      <StatusBadge status={r.status} />
+                      {r.status === "CANCELLED" && (
+                        <InfoPopover title="Why it was cancelled">
+                          <p className="whitespace-pre-wrap text-sm text-slate-800">{r.cancelReason || "—"}</p>
+                          <dl className="mt-2 space-y-1 border-t border-slate-100 pt-2">
+                            <div className="flex justify-between gap-3">
+                              <dt className="text-slate-500">Cancelled by</dt>
+                              <dd className="font-medium text-slate-800">{r.cancelledBy?.name || "—"}</dd>
+                            </div>
+                            <div className="flex justify-between gap-3">
+                              <dt className="text-slate-500">On</dt>
+                              <dd className="font-medium text-slate-800">{fmtDate(r.cancelledAt)}</dd>
+                            </div>
+                            {r.copiedFromEntryNumber && (
+                              <div className="flex justify-between gap-3">
+                                <dt className="text-slate-500">Copied from</dt>
+                                <dd>
+                                  <button type="button" onClick={() => router.push(`${cfg.path}/${r.copiedFromEntryId}`)} className="font-semibold text-indigo-700 hover:underline">
+                                    {r.copiedFromEntryNumber}
+                                  </button>
+                                </dd>
+                              </div>
+                            )}
+                            {r.copiedToEntryNumber && (
+                              <div className="flex justify-between gap-3">
+                                <dt className="text-slate-500">Corrected entry</dt>
+                                <dd>
+                                  <button type="button" onClick={() => router.push(`${cfg.path}/${r.copiedToEntryId}`)} className="font-semibold text-indigo-700 hover:underline">
+                                    {r.copiedToEntryNumber}
+                                  </button>
+                                </dd>
+                              </div>
+                            )}
+                          </dl>
+                        </InfoPopover>
+                      )}
+                      {r.status !== "CANCELLED" && r.copiedFromEntryNumber && (
+                        <InfoPopover title="Made from a cancelled entry" width={256}>
+                          <p className="text-sm text-slate-700">
+                            Copied from{" "}
+                            <button type="button" onClick={() => router.push(`${cfg.path}/${r.copiedFromEntryId}`)} className="font-semibold text-indigo-700 hover:underline">
+                              {r.copiedFromEntryNumber}
+                            </button>
+                            , which was cancelled.
+                          </p>
+                        </InfoPopover>
+                      )}
+                    </span>
+                  </td>
                   <td className="px-4 py-3"><PersonCell actor={r.createdBy} at={r.createdAt} /></td>
                   <td className="px-4 py-3"><PersonCell actor={r.postedBy} at={r.postedAt} /></td>
                   <td className="px-4 py-3">
@@ -285,6 +347,14 @@ const OpeningStockList = ({ kind = "STORE" }) => {
                       >
                         <Eye className="h-3.5 w-3.5" />
                       </button>
+                      {r.status === "POSTED" && canCancel && (
+                        <RowMenu
+                          items={[
+                            { label: "Cancel Entry", icon: Ban, onClick: () => setCancelling({ entry: r, copy: false }) },
+                            { label: "Cancel & Copy to New Draft", icon: CopyPlus, onClick: () => setCancelling({ entry: r, copy: true }) },
+                          ]}
+                        />
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -293,6 +363,25 @@ const OpeningStockList = ({ kind = "STORE" }) => {
           </tbody>
         </table>
       </div>
+
+      {cancelling && (
+        <CancelEntryModal
+          entry={cancelling.entry}
+          copyToDraft={cancelling.copy}
+          cancelEntry={api.cancelEntry}
+          onClose={() => setCancelling(null)}
+          onDone={(res) => {
+            setCancelling(null);
+            if (res.draft) {
+              toast.success(`${res.entryNumber} cancelled — ${res.unitsRemoved} item(s) out of stock. Correct draft ${res.draft.entryNumber} and post it.`);
+              router.push(`${cfg.path}/${res.draft._id}/edit`);
+            } else {
+              toast.success(`${res.entryNumber} cancelled — ${res.unitsRemoved} item(s) taken out of stock`);
+              load();
+            }
+          }}
+        />
+      )}
 
       {total > 10 && (
         <div className="mt-5">
